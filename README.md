@@ -16,26 +16,24 @@
   <a href="https://1207koo.github.io/html/spire/">Project Page</a>
 </p>
 
+<p align="center">
+  <a href="https://1207koo.github.io/html/spire/">
+    <img src="assets/scene-editing.png" width="640" alt="A reconstructed Lego bulldozer on a garden table">
+  </a><br>
+  <em>Meshes reconstructed by SPIRE and rendered in <img src="assets/blender.svg" width="18" height="18" align="absmiddle" alt=""> Blender.</em>
+  <a href="https://1207koo.github.io/html/spire/">Watch the video</a>
+</p>
+
 **SPIRE is a differentiable renderer for fully opaque triangle meshes.**
-It measures how much of each pixel a triangle covers. Even a small shift of an edge can change the pixel color and give a gradient for the vertex positions.
-You can use the [PyTorch renderer](submodules/diff-mesh-blending/) on its own or learn a mesh from calibrated images and export it to Blender.
+It integrates triangle coverage over each pixel so image gradients can guide vertex positions and colors.
+Use it in your own PyTorch project or reconstruct a mesh from calibrated photos and export it to Blender.
 
-## Contents
-
-1. [Set up the environment](#environment)
-2. [Render one triangle without a dataset](#standalone-renderer)
-3. [Install the full training pipeline](#installation)
-4. [Train and export a mesh with GOF](#training)
-5. [Render and evaluate the result](#native-and-vertex-color-rendering)
-6. [Try triangle splats for initialization](#triangle-initialization)
-7. [Use other datasets](#data-and-protocols) · [Blender](#blender-evaluation) · [DTU geometry](#dtu-geometry-evaluation)
-8. [Run tests](#tests) · [Code layout](#code-layout) · [Licenses](#third-party-components)
+[Setup](#environment) · [Renderer demo](#standalone-renderer) · [Reconstruction](#installation) · [Evaluation](#evaluation) · [More options](#more-options)
 
 ## Environment
 
-Run all commands from the repository root in the same shell.
-Use Linux with an NVIDIA GPU, a compatible driver and a C++17 compiler.
-The commands below use the Python, PyTorch and CUDA versions we tested.
+Use Linux, an NVIDIA GPU, a compatible driver and a C++17 compiler.
+Run the commands from the repository root with the GPU visible and `nvcc` on your PATH.
 
 ```bash
 conda create -n mesh-renderer python=3.11 -y
@@ -45,28 +43,22 @@ python -m pip install torch==2.7.1 torchvision==0.22.1 --index-url https://downl
 python -m pip install numpy==2.4.6 pillow==12.3.0 setuptools==80.10.2 wheel
 ```
 
-**Choose one path.** For a quick demo, continue below. To reproduce the paper, skip to [Installation](#installation).
-Both paths build CUDA code, so make sure the GPU is visible and `nvcc` is on your PATH.
-
 ## Standalone renderer
 
-Render a triangle and compute gradients for its positions and colors. The example needs no dataset or checkpoint.
+Try SPIRE without a dataset, or skip to [full reconstruction](#installation).
 
 ```bash
 python -m pip install --no-build-isolation --no-deps ./submodules/diff-mesh-blending
 python -m examples.render_triangle
 ```
 
-Open **`output/triangle.png`**. You should see a colored triangle on a black background.
-The terminal prints the image shape `(3, 128, 128)` and two nonzero gradient norms.
-
-To use your own mesh, replace the vertices, faces and colors in [the example](examples/render_triangle.py).
-Replace `image.mean()` with your loss. The [CUDA renderer guide](submodules/diff-mesh-blending/README.md) explains the tensor shapes and camera matrices.
+The [example](examples/render_triangle.py) saves `output/triangle.png` and prints gradient norms for vertex positions and colors.
+See the [renderer guide](submodules/diff-mesh-blending/README.md) to use your own mesh.
 
 ## Installation
 
-For full reconstruction, start with the [environment](#environment) above.
-The repository includes all six native extensions. The build script compiles them and checks that Python can import each one.
+For full reconstruction, install the remaining dependencies in the same environment.
+We tested full scenes on 48 GB GPUs.
 
 ```bash
 conda install -c conda-forge cgal eigen -y
@@ -75,49 +67,24 @@ MAX_JOBS=8 bash compile.sh
 python -m pip install git+https://github.com/rahul-goel/fused-ssim/@a7c48d6dd7ac6dc39a7958c7c4452e0b10418f38 --no-build-isolation
 ```
 
-The last command installs fused SSIM for the paper's training setup. Without it, Phase 2 falls back to PyTorch.
-We tested full scenes on 48 GB GPUs. Memory use depends on scene size and mesh extraction.
-
-<details>
-<summary>Building for more than one GPU type</summary>
-
-The build targets the visible GPU by default. If you train on a different GPU architecture, rebuild for that GPU or list the target architectures.
-For example, use `TORCH_CUDA_ARCH_LIST="8.6;8.9+PTX" MAX_JOBS=8 bash compile.sh` for A40, RTX A6000 and L40S.
-
-</details>
-
 ## Training
 
-**The paper uses [Gaussian Opacity Fields (GOF)](https://github.com/autonomousvision/gaussian-opacity-fields) to initialize the mesh.**
-GOF estimates the coarse shape and connectivity. SPIRE then adjusts the vertex positions and appearance while keeping the faces connected in the same way.
+The paper uses [Gaussian Opacity Fields (GOF)](https://github.com/autonomousvision/gaussian-opacity-fields) to build the initial mesh.
+SPIRE then optimizes vertex positions and colors while keeping the mesh topology fixed.
+You can also [initialize with MeshSplatting](#more-options).
 
-### 1. Choose a scene
-
-Download NeRF Synthetic and set `SCENE` to your Lego directory. It must contain `transforms_train.json`, `transforms_test.json` and the RGBA images they reference.
-Use a writable copy if the loader needs to create a point-cloud cache.
+Point `SCENE` to a writable copy of the NeRF Synthetic Lego scene with its RGBA images and `transforms_train.json` and `transforms_test.json` files.
 
 ```bash
 export SCENE="/path/to/nerf_synthetic/lego"
-```
 
-### 2. Build the initial mesh
-
-```bash
+# 1. Build the initial mesh with GOF
 python -u train_phase1_gof.py \
   -s "$SCENE" -m output/lego_p1 \
   --eval --white_background --target_mesh_vertices 1000000 \
   --scene_name lego --skip_dtu_eval
-```
 
-To extract a different mesh without retraining GOF, repeat the command with
-`--extract_only --phase1_source output/lego_p1` and change `-m` to a separate directory.
-Set `--iterations` to the saved GOF iteration if it differs from 30,000.
-
-### 3. Train SPIRE and export the mesh
-
-Pass the initialization directory with `--phase1_model_path` and a separate output directory with `-m`. This example loads the GOF checkpoint at iteration 30,000.
-
-```bash
+# 2. Optimize and export the mesh with SPIRE
 python -u train_phase2.py \
   -s "$SCENE" -m output/lego_p2 \
   --phase1_model_path output/lego_p1 --phase1_iteration 30000 \
@@ -126,7 +93,35 @@ python -u train_phase2.py \
   --save_iterations 15000 --mesh_save_iterations 15000 --skip_dtu_eval
 ```
 
-### 4. Open the result
+Open **`output/lego_p2/point_cloud/iteration_15000/mesh.ply`** in a viewer that supports vertex colors.
+
+## Evaluation
+
+Render the test views with view-dependent colors and with fixed vertex colors, then compare PSNR, SSIM and LPIPS in `output/lego_p2/results.json`.
+
+```bash
+python -u render.py -m output/lego_p2 --iteration 15000 --skip_train
+python -u render.py -m output/lego_p2 --iteration 15000 --skip_train --dc_only
+python -u metrics.py -m output/lego_p2
+```
+
+## More options
+
+<details>
+<summary><strong>Training options and mesh export</strong></summary>
+
+### Building for more than one GPU type
+
+The build targets the visible GPU by default. If you train on a different GPU architecture, rebuild for that GPU or list the target architectures.
+For example, use `TORCH_CUDA_ARCH_LIST="8.6;8.9+PTX" MAX_JOBS=8 bash compile.sh` for A40, RTX A6000 and L40S.
+
+### Reuse a GOF checkpoint
+
+To extract a different mesh without retraining GOF, repeat the command with
+`--extract_only --phase1_source output/lego_p1` and change `-m` to a separate directory.
+Set `--iterations` to the saved GOF iteration if it differs from 30,000.
+
+### Export vertex colors
 
 After 15,000 iterations, open **`output/lego_p2/point_cloud/iteration_15000/mesh.ply`** in a viewer that supports vertex colors.
 The exported mesh uses the view-independent part of the spherical harmonics (SH), also called the DC term.
@@ -145,16 +140,10 @@ the subpixel culling threshold, which `render.py` reuses unless you override `--
 
 Phase 2 starts with fully opaque vertices. By default, CUDA evaluates SH colors. Pass `--convert_SHs_python` to evaluate them in PyTorch instead. Use `--no_phase1_force_opaque` to keep the initial opacity or `--compress_mesh` to try edge-collapse compression. Both options are off by default.
 
-## Native and vertex-color rendering
+</details>
 
-Compare the native renderer with view-dependent colors against the same renderer with DC colors only.
-Run both render commands so the images use the same camera order.
-
-```bash
-python -u render.py -m output/lego_p2 --iteration 15000 --skip_train
-python -u render.py -m output/lego_p2 --iteration 15000 --skip_train --dc_only
-python -u metrics.py -m output/lego_p2
-```
+<details>
+<summary><strong>Render outputs and PSNR</strong></summary>
 
 | Result | Location under `output/lego_p2/` |
 | --- | --- |
@@ -172,13 +161,14 @@ python utils/compute_psnr.py output/lego_p2/test/ours_15000/renders \
   output/lego_p2/test/ours_15000/gt
 ```
 
-To measure quality after export, see [Blender evaluation](#blender-evaluation).
+</details>
 
-## Triangle initialization
+<details>
+<summary><strong>Initialize with MeshSplatting</strong></summary>
 
 **You can replace GOF with [MeshSplatting](https://github.com/meshsplatting/mesh-splatting) and keep the same SPIRE training step.**
 This option fits triangle splats and connects them using restricted Delaunay triangulation.
-Use the [full installation](#installation) and the same `SCENE` variable as above.
+Use the [full installation](#installation) and the `SCENE` variable from the [Lego example](#training).
 
 ```bash
 python -u train_phase1_triangle.py \
@@ -194,9 +184,12 @@ python -u train_phase2.py \
 ```
 
 The triangle checkpoint is ready at iteration 12,000. Both initializers save `point_cloud/iteration_<N>/point_cloud_state_dict.pt` under the Phase 1 output directory.
-For evaluation, replace `output/lego_p2` with `output/lego_triangle_p2` in the [render commands](#native-and-vertex-color-rendering).
+For evaluation, replace `output/lego_p2` with `output/lego_triangle_p2` in the [render commands](#evaluation).
 
-## Data and protocols
+</details>
+
+<details>
+<summary><strong>Dataset settings</strong></summary>
 
 For other scenes, replace the scene path, output paths and scene name in the [training example](#training).
 Use the dataset flags below in place of the Lego flags. The Phase 1 column assumes GOF.
@@ -216,7 +209,10 @@ MTMT means that Phase 2 trains and tests at all four image scales.
 - **DTU:** GOF uses TSDF fusion here. The tetrahedral vertex budget applies only to marching tetrahedra. Omit `--skip_dtu_eval` for automatic geometry evaluation. Use `--skip_test` instead of `--skip_train` to render the training views with masks. Other datasets use held-out views.
 - **Resolution and background:** `-r -1` limits width to 1,600 pixels. Use `-r 1` for full resolution. The default background is black.
 
-## Blender evaluation
+</details>
+
+<details>
+<summary><strong>Render in Blender</strong></summary>
 
 Use a separate environment for Blender's Python package:
 
@@ -278,7 +274,10 @@ python utils/blender_render_dtu.py --mesh output/scan24_p2/point_cloud/iteration
 Keep DTU resolution identical across native, DC and Blender. The half-resolution
 Phase 1 recipe does not imply half-resolution Phase 2 evaluation.
 
-## DTU geometry evaluation
+</details>
+
+<details>
+<summary><strong>Evaluate DTU geometry</strong></summary>
 
 `utils/evaluate_dtu_mesh.py` is bundled for normalized IDR-space DTU meshes.
 It needs `cameras.npz`, input images/masks and official DTU ground truth
@@ -296,7 +295,10 @@ python utils/evaluate_dtu_mesh.py --input_mesh /path/to/mesh.ply --scan_id 24 \
   --downsample_density 0.2 --max_sample_points 0 --fscore_thresholds 1.0 2.0
 ```
 
-## Tests
+</details>
+
+<details>
+<summary><strong>Run tests</strong></summary>
 
 Return to the training environment for these checks. The first four use small synthetic inputs.
 The last check needs a GPU. It compares Python and CUDA SH gradients and checks the coverage gradient for faces with different opacities.
@@ -310,7 +312,10 @@ python -m tests.test_frustum
 python -m tests.test_sh
 ```
 
-## Code layout
+</details>
+
+<details>
+<summary><strong>Code layout</strong></summary>
 
 | Path | Purpose |
 | --- | --- |
@@ -320,6 +325,8 @@ python -m tests.test_sh
 | `arguments/`, `scene/` | Training defaults, camera loaders, and mesh state. |
 | `render.py`, `metrics.py`, `utils/` | Render saved checkpoints, compare images, and evaluate exported meshes. |
 | `examples/`, `tests/` | Run the standalone example and check the pipeline. |
+
+</details>
 
 ## Third-party components
 
