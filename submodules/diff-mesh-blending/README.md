@@ -42,7 +42,7 @@ The [training wrapper](../../renderers/phase2.py) also shows how to read visibil
 ## Upstream work
 
 SPIRE builds on the MeshSplatting rasterizer. The following citations come from the upstream implementation.
-See [third-party notices](../../THIRD_PARTY.md) for the original sources and licenses.
+See [the license section](../../README.md#license) for the original sources and licenses.
 
 <section class="section" id="BibTeX">
   <div class="container is-max-desktop content">
