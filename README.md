@@ -1,6 +1,5 @@
 <h1 align="center">
-  SPIRE<br>
-  A Differentiable Mesh&nbsp;Renderer<br>
+  SPIRE: A Differentiable Mesh&nbsp;Renderer<br>
   for Closing the Export&nbsp;Gap<br>
   <sub>ICLR 2027</sub>
 </h1>
