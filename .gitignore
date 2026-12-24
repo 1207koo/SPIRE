@@ -1,0 +1,46 @@
+# Local data and training outputs
+/data/
+/dataset/
+/datasets/
+/output/
+/outputs/
+/logs/
+/checkpoints/
+events.out.tfevents.*
+snapshot_fw.dump
+snapshot_bw.dump
+slurm-*.out
+*.log
+*.pt
+*.pth
+*.ckpt
+
+# Python environments and caches
+.venv/
+.env
+.env.*
+!.env.example
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+*.egg-info/
+
+# Native builds and packages
+build/
+dist/
+cmake_build/
+cmake-build-*/
+CMakeFiles/
+CMakeCache.txt
+*.so
+*.o
+*.a
+*.whl
+
+# Local editor and OS settings
+.vscode/
+.idea/
+.DS_Store

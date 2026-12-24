@@ -1,0 +1,19 @@
+# Install the matching CUDA build of torch/torchvision first (see README).
+numpy==2.4.6
+scipy==1.17.1
+pillow==12.3.0
+tqdm==4.70.0
+plyfile==1.1.5
+opencv-python==5.0.0.93
+open3d==0.19.0
+trimesh==5.0.0
+einops==0.8.2
+scikit-learn==1.9.0
+matplotlib==3.11.1
+mediapy==1.2.7
+gstaichi==4.6.0
+libigl==2.6.2
+pybind11==3.0.4
+cmake==4.4.0
+setuptools==80.10.2
+wheel
